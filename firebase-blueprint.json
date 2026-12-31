@@ -1,0 +1,378 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private user profile storing identity, XP balance, and welcome bonus status.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User email address (PII).",
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in profile.",
+          "maxLength": 80,
+          "minLength": 1
+        },
+        "role": {
+          "type": "string",
+          "enum": ["responder", "publisher"],
+          "description": "Account type chosen at sign-up: responder (answers forms) or publisher (submits forms)."
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Avatar URL.",
+          "maxLength": 500
+        },
+        "xpBalance": {
+          "type": "integer",
+          "description": "Current spendable XP balance. Starts at 300 on welcome bonus."
+        },
+        "totalEarnedXp": {
+          "type": "integer",
+          "description": "Lifetime XP earned."
+        },
+        "totalRedeemedXp": {
+          "type": "integer",
+          "description": "Lifetime XP redeemed for mobile credit."
+        },
+        "formsCompleted": {
+          "type": "integer",
+          "description": "Count of unique forms responded to."
+        },
+        "welcomeBonusClaimed": {
+          "type": "boolean",
+          "description": "Whether the 300 XP welcome bonus has been granted."
+        },
+        "lastEventId": {
+          "type": "string",
+          "description": "Last atomic formId or redemptionId used for XP sync verification.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "xpBalance",
+        "totalEarnedXp",
+        "totalRedeemedXp",
+        "formsCompleted",
+        "welcomeBonusClaimed",
+        "lastEventId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "XpTransaction": {
+      "title": "XP Transaction",
+      "description": "Immutable ledger entry for XP earned or redeemed by a user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["welcome_bonus", "form_reward", "redemption"]
+        },
+        "amount": {
+          "type": "integer",
+          "description": "Signed XP delta (+300, +100, or -5000)."
+        },
+        "referenceId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 180,
+          "minLength": 1
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "type", "amount", "referenceId", "description", "createdAt"]
+    },
+    "StudentForm": {
+      "title": "Student Form",
+      "description": "A survey or research form submitted by a student for responders to complete.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 600
+        },
+        "institution": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Academic", "Technology", "Campus Life", "Health", "Business", "Social"]
+        },
+        "formMode": {
+          "type": "string",
+          "enum": ["native", "external"]
+        },
+        "externalUrl": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "questions": {
+          "type": "array",
+          "description": "Bounded list of up to 15 form questions for native forms."
+        },
+        "estimatedMinutes": {
+          "type": "integer",
+          "description": "Estimated completion time in minutes (1-30)."
+        },
+        "rewardXp": {
+          "type": "integer",
+          "description": "Fixed reward of 100 XP per valid submission."
+        },
+        "creatorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "creatorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "responseCount": {
+          "type": "integer"
+        },
+        "targetResponses": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_review", "open", "closed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "institution",
+        "category",
+        "formMode",
+        "externalUrl",
+        "questions",
+        "estimatedMinutes",
+        "rewardXp",
+        "creatorId",
+        "creatorName",
+        "responseCount",
+        "targetResponses",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FormResponse": {
+      "title": "Form Response",
+      "description": "Immutable submission by a responder to a specific student form.",
+      "type": "object",
+      "properties": {
+        "formId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "formTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "formCreatorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "responderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "responderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "answers": {
+          "type": "array",
+          "description": "Bounded list of up to 15 structured answers."
+        },
+        "externalConfirmed": {
+          "type": "boolean"
+        },
+        "xpAwarded": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "formId",
+        "formTitle",
+        "formCreatorId",
+        "responderId",
+        "responderName",
+        "answers",
+        "externalConfirmed",
+        "xpAwarded",
+        "createdAt"
+      ]
+    },
+    "RedemptionRequest": {
+      "title": "Mobile Credit Redemption",
+      "description": "PII-restricted request to convert 5,000 XP into 5 TND Tunisian mobile top-up credit.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "carrier": {
+          "type": "string",
+          "enum": ["tunisie_telecom", "orange", "ooredoo"]
+        },
+        "phoneNumber": {
+          "type": "string",
+          "description": "8-digit Tunisian mobile phone number.",
+          "minLength": 8,
+          "maxLength": 8,
+          "pattern": "^[2459][0-9]{7}$"
+        },
+        "xpSpent": {
+          "type": "integer"
+        },
+        "creditAmountTnd": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "fulfilled", "rejected"]
+        },
+        "fulfillmentNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "userEmail",
+        "userName",
+        "carrier",
+        "phoneNumber",
+        "xpSpent",
+        "creditAmountTnd",
+        "status",
+        "fulfillmentNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "Admin Record",
+      "description": "Server-managed administrator flag document.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        }
+      },
+      "required": ["role"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Private user account documents containing email and XP balance."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "XpTransaction" },
+      "description": "Immutable XP transaction ledger scoped to each user."
+    },
+    "/forms/{formId}": {
+      "schema": { "$ref": "StudentForm" },
+      "description": "Student-submitted surveys and forms available to responders."
+    },
+    "/responses/{responseId}": {
+      "schema": { "$ref": "FormResponse" },
+      "description": "Immutable form responses using deterministic ID {formId}_{responderId}."
+    },
+    "/redemptions/{redemptionId}": {
+      "schema": { "$ref": "RedemptionRequest" },
+      "description": "Mobile top-up redemption requests (PII-protected)."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "AdminRecord" },
+      "description": "Read-only admin registry documents."
+    }
+  }
+}

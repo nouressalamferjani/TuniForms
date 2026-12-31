@@ -1,0 +1,6 @@
+{
+  "name": "TuniForms",
+  "description": "A Tunisian student survey platform where students share forms, responders earn XP for every submission, and convert 5,000 XP into mobile credit for Tunisie Telecom, Orange, and Ooredoo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

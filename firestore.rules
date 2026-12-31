@@ -1,0 +1,433 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'nouressalamelferjani@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'xpBalance', 'totalEarnedXp',
+          'totalRedeemedXp', 'formsCompleted', 'welcomeBonusClaimed',
+          'lastEventId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'photoURL', 'xpBalance', 'totalEarnedXp',
+          'totalRedeemedXp', 'formsCompleted', 'welcomeBonusClaimed',
+          'lastEventId', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (!('role' in data) || data.role in ['responder', 'publisher'])
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.xpBalance is int && data.xpBalance >= 0 && data.xpBalance <= 1000000
+        && data.totalEarnedXp is int && data.totalEarnedXp >= 0 && data.totalEarnedXp <= 1000000
+        && data.totalRedeemedXp is int && data.totalRedeemedXp >= 0 && data.totalRedeemedXp <= 1000000
+        && data.formsCompleted is int && data.formsCompleted >= 0 && data.formsCompleted <= 100000
+        && data.welcomeBonusClaimed is bool
+        && data.lastEventId is string && isValidId(data.lastEventId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.keys().hasAll(['userId', 'type', 'amount', 'referenceId', 'description', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'type', 'amount', 'referenceId', 'description', 'createdAt'])
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.type in ['welcome_bonus', 'form_reward', 'redemption']
+        && data.amount is int
+        && data.referenceId is string && isValidId(data.referenceId)
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 180
+        && data.createdAt is timestamp;
+    }
+
+    function isValidForm(data) {
+      return data.keys().hasAll([
+          'title', 'description', 'institution', 'category', 'formMode',
+          'externalUrl', 'questions', 'estimatedMinutes', 'rewardXp',
+          'creatorId', 'creatorName', 'responseCount', 'targetResponses',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'description', 'institution', 'category', 'formMode',
+          'externalUrl', 'questions', 'estimatedMinutes', 'rewardXp',
+          'creatorId', 'creatorName', 'responseCount', 'targetResponses',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 600
+        && data.institution is string && data.institution.size() >= 2 && data.institution.size() <= 120
+        && data.category in ['Academic', 'Technology', 'Campus Life', 'Health', 'Business', 'Social']
+        && data.formMode in ['native', 'external']
+        && data.externalUrl is string && data.externalUrl.size() <= 400
+        && (data.formMode == 'native'
+          ? (data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 15 && data.questions[0] is map)
+          : (data.externalUrl.size() >= 8 && data.externalUrl.matches('^https://.*') && data.questions is list && data.questions.size() <= 15))
+        && data.estimatedMinutes is int && data.estimatedMinutes >= 1 && data.estimatedMinutes <= 30
+        && data.rewardXp is int && data.rewardXp == 100
+        && data.creatorId is string && isValidId(data.creatorId)
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80
+        && data.responseCount is int && data.responseCount >= 0 && data.responseCount <= 1000000
+        && data.targetResponses is int && data.targetResponses >= 5 && data.targetResponses <= 10000
+        && data.status in ['pending_review', 'open', 'closed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResponse(data) {
+      return data.keys().hasAll([
+          'formId', 'formTitle', 'formCreatorId', 'responderId',
+          'responderName', 'answers', 'externalConfirmed', 'xpAwarded', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'formId', 'formTitle', 'formCreatorId', 'responderId',
+          'responderName', 'answers', 'externalConfirmed', 'xpAwarded', 'createdAt'
+        ])
+        && data.formId is string && isValidId(data.formId)
+        && data.formTitle is string && data.formTitle.size() >= 1 && data.formTitle.size() <= 120
+        && data.formCreatorId is string && isValidId(data.formCreatorId)
+        && data.responderId is string && isValidId(data.responderId)
+        && data.responderName is string && data.responderName.size() >= 1 && data.responderName.size() <= 80
+        && data.answers is list && data.answers.size() <= 15
+        && (data.answers.size() == 0 || data.answers[0] is map)
+        && data.externalConfirmed is bool
+        && data.xpAwarded is int && data.xpAwarded == 100
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRedemption(data) {
+      return data.keys().hasAll([
+          'userId', 'userEmail', 'userName', 'carrier', 'phoneNumber',
+          'xpSpent', 'creditAmountTnd', 'status', 'fulfillmentNote',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'userEmail', 'userName', 'carrier', 'phoneNumber',
+          'xpSpent', 'creditAmountTnd', 'status', 'fulfillmentNote',
+          'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && isValidId(data.userId)
+        && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 200
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && data.carrier in ['tunisie_telecom', 'orange', 'ooredoo']
+        && data.phoneNumber is string && data.phoneNumber.size() == 8 && data.phoneNumber.matches('^[2459][0-9]{7}$')
+        && data.xpSpent is int && data.xpSpent == 5000
+        && data.creditAmountTnd is int && data.creditAmountTnd == 5
+        && data.status in ['pending', 'fulfilled', 'rejected']
+        && data.fulfillmentNote is string && data.fulfillmentNote.size() <= 240
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: admins (read-only registry) ---
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    // --- Collection: users (PII-isolated private profiles) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && ('role' in incoming())
+        && incoming().role in ['responder', 'publisher']
+        && incoming().xpBalance == 300
+        && incoming().totalEarnedXp == 300
+        && incoming().totalRedeemedXp == 0
+        && incoming().formsCompleted == 0
+        && incoming().welcomeBonusClaimed == true
+        && incoming().lastEventId == 'welcome_bonus'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(userId)/transactions/welcome_bonus);
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().welcomeBonusClaimed == existing().welcomeBonusClaimed
+        && incoming().updatedAt == request.time
+        && (!('role' in existing()) || incoming().role == existing().role)
+        && (
+          // Action 1: Update display name / avatar or set role once for legacy accounts
+          (
+            isOwner(userId)
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])
+              || (
+                !('role' in existing())
+                && ('role' in incoming())
+                && incoming().role in ['responder', 'publisher']
+                && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+              )
+            )
+          )
+          ||
+          // Action 2: Earn +100 XP atomically with a new unique form response
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['xpBalance', 'totalEarnedXp', 'formsCompleted', 'lastEventId', 'updatedAt'])
+            && incoming().xpBalance == existing().xpBalance + 100
+            && incoming().totalEarnedXp == existing().totalEarnedXp + 100
+            && incoming().formsCompleted == existing().formsCompleted + 1
+            && !exists(/databases/$(database)/documents/responses/$(incoming().lastEventId + '_' + userId))
+            && existsAfter(/databases/$(database)/documents/responses/$(incoming().lastEventId + '_' + userId))
+            && existsAfter(/databases/$(database)/documents/users/$(userId)/transactions/$(incoming().lastEventId))
+          )
+          ||
+          // Action 3: Redeem 5,000 XP atomically with a new redemption request
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['xpBalance', 'totalRedeemedXp', 'lastEventId', 'updatedAt'])
+            && existing().xpBalance >= 5000
+            && incoming().xpBalance == existing().xpBalance - 5000
+            && incoming().totalRedeemedXp == existing().totalRedeemedXp + 5000
+            && !exists(/databases/$(database)/documents/redemptions/$(incoming().lastEventId))
+            && existsAfter(/databases/$(database)/documents/redemptions/$(incoming().lastEventId))
+            && existsAfter(/databases/$(database)/documents/users/$(userId)/transactions/$(incoming().lastEventId))
+          )
+          ||
+          // Action 4: Admin refund if a pending redemption is rejected (+5000 XP back)
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['xpBalance', 'totalRedeemedXp', 'lastEventId', 'updatedAt'])
+            && incoming().xpBalance == existing().xpBalance + 5000
+            && existing().totalRedeemedXp >= 5000
+            && incoming().totalRedeemedXp == existing().totalRedeemedXp - 5000
+          )
+        );
+
+      allow delete: if false;
+
+      // Subcollection: immutable XP ledger transactions
+      match /transactions/{txId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(txId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(txId)
+          && isValidTransaction(incoming(), userId)
+          && incoming().createdAt == request.time
+          && (
+            (
+              isOwner(userId)
+              && txId == 'welcome_bonus'
+              && incoming().type == 'welcome_bonus'
+              && incoming().amount == 300
+              && incoming().referenceId == 'welcome_bonus'
+              && !exists(/databases/$(database)/documents/users/$(userId))
+              && existsAfter(/databases/$(database)/documents/users/$(userId))
+            )
+            ||
+            (
+              isOwner(userId)
+              && txId == incoming().referenceId
+              && incoming().type == 'form_reward'
+              && incoming().amount == 100
+              && !exists(/databases/$(database)/documents/responses/$(incoming().referenceId + '_' + userId))
+              && existsAfter(/databases/$(database)/documents/responses/$(incoming().referenceId + '_' + userId))
+            )
+            ||
+            (
+              isOwner(userId)
+              && txId == incoming().referenceId
+              && incoming().type == 'redemption'
+              && incoming().amount == -5000
+              && !exists(/databases/$(database)/documents/redemptions/$(incoming().referenceId))
+              && existsAfter(/databases/$(database)/documents/redemptions/$(incoming().referenceId))
+            )
+            ||
+            (
+              isAdmin()
+              && incoming().type == 'redemption'
+              && incoming().amount == 5000
+            )
+          );
+
+        allow update, delete: if false;
+      }
+    }
+
+    // --- Collection: forms (student surveys, no PII) ---
+    match /forms/{formId} {
+      allow get: if isValidId(formId) && (existing().status == 'open' || (isSignedIn() && (existing().creatorId == request.auth.uid || isAdmin())));
+      allow list: if existing().status == 'open' || (isSignedIn() && (existing().creatorId == request.auth.uid || isAdmin()));
+
+      allow create: if isVerified()
+        && isValidId(formId)
+        && isValidForm(incoming())
+        && incoming().creatorId == request.auth.uid
+        && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'publisher'
+        )
+        && incoming().rewardXp == 100
+        && incoming().responseCount == 0
+        && (
+          (incoming().formMode == 'native' && incoming().status == 'open') ||
+          (incoming().formMode == 'external' && (incoming().status == 'pending_review' || (isAdmin() && incoming().status == 'open')))
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(formId)
+        && isValidForm(incoming())
+        && incoming().creatorId == existing().creatorId
+        && incoming().rewardXp == existing().rewardXp
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Admin can moderate any form, or creator can update non-pending forms without self-approving
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'institution', 'category', 'externalUrl', 'estimatedMinutes', 'targetResponses', 'status', 'updatedAt'])
+          )
+          ||
+          (
+            existing().creatorId == request.auth.uid
+            && existing().status != 'pending_review'
+            && incoming().status in ['open', 'closed']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'institution', 'category', 'externalUrl', 'estimatedMinutes', 'targetResponses', 'status', 'updatedAt'])
+          )
+          ||
+          // Action 2: Responder increments responseCount by +1 atomically with response submission
+          (
+            existing().status == 'open'
+            && existing().creatorId != request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['responseCount', 'updatedAt'])
+            && incoming().responseCount == existing().responseCount + 1
+            && !exists(/databases/$(database)/documents/responses/$(formId + '_' + request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/responses/$(formId + '_' + request.auth.uid))
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(formId) && (existing().creatorId == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: responses (deterministic ID {formId}_{responderId}) ---
+    match /responses/{responseId} {
+      allow get: if isSignedIn() && isValidId(responseId) && (
+        existing().responderId == request.auth.uid ||
+        existing().formCreatorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().responderId == request.auth.uid ||
+        existing().formCreatorId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerified()
+        && isValidId(responseId)
+        && isValidResponse(incoming())
+        && incoming().responderId == request.auth.uid
+        && responseId == incoming().formId + '_' + request.auth.uid
+        && incoming().xpAwarded == 100
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/forms/$(incoming().formId))
+        && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'responder'
+        )
+        && get(/databases/$(database)/documents/forms/$(incoming().formId)).data.status == 'open'
+        && get(/databases/$(database)/documents/forms/$(incoming().formId)).data.creatorId != request.auth.uid
+        && get(/databases/$(database)/documents/forms/$(incoming().formId)).data.creatorId == incoming().formCreatorId
+        && getAfter(/databases/$(database)/documents/forms/$(incoming().formId)).data.responseCount
+          == get(/databases/$(database)/documents/forms/$(incoming().formId)).data.responseCount + 1
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.xpBalance
+          == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.xpBalance + 100;
+
+      allow update, delete: if false;
+    }
+
+    // --- Collection: redemptions (PII-isolated mobile top-up requests) ---
+    match /redemptions/{redemptionId} {
+      allow get: if isSignedIn() && isValidId(redemptionId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerified()
+        && isValidId(redemptionId)
+        && isValidRedemption(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().userEmail == request.auth.token.email
+        && incoming().xpSpent == 5000
+        && incoming().creditAmountTnd == 5
+        && incoming().status == 'pending'
+        && incoming().fulfillmentNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.xpBalance >= 5000
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.xpBalance
+          == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.xpBalance - 5000;
+
+      allow update: if isAdmin()
+        && isValidId(redemptionId)
+        && isValidRedemption(incoming())
+        && existing().status == 'pending'
+        && incoming().status in ['fulfilled', 'rejected']
+        && incoming().userId == existing().userId
+        && incoming().userEmail == existing().userEmail
+        && incoming().carrier == existing().carrier
+        && incoming().phoneNumber == existing().phoneNumber
+        && incoming().xpSpent == existing().xpSpent
+        && incoming().creditAmountTnd == existing().creditAmountTnd
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'fulfillmentNote', 'updatedAt']);
+
+      allow delete: if false;
+    }
+  }
+}
